@@ -58,9 +58,6 @@ cd SupportHive
 # 2. Environment
 cp .env.example .env
 C:/xampp/php/php.exe scripts/genkey.php     # paste the output into APP_KEY
-C:/xampp/php/php.exe scripts/genkey.php --encryption   # paste into APP_ENCRYPTION_KEY
-# Bank details are encrypted with libsodium: in C:/xampp/php/php.ini change
-# ";extension=sodium" to "extension=sodium" and restart Apache.
 
 # 3. Database
 C:/xampp/mysql/bin/mysql.exe -u root -e "CREATE DATABASE supporthive CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
@@ -141,7 +138,6 @@ restart Apache, and set `APP_URL=http://supporthive.test`.
 | `SSH_KNOWN_HOSTS` | | output of `ssh-keyscan -p <port> <host>` |
 | `APP_URL` | `https://yourdomain.com` | no trailing slash |
 | `APP_KEY` | `base64:…` | generate a **fresh** one — not your local key |
-| `APP_ENCRYPTION_KEY` | base64, 44 chars | `php scripts/genkey.php --encryption`; a **fresh** one, set **before** the first deploy that needs it, then never changed — see §6 *JOIN-1* |
 | `DB_HOST` | `localhost` | `localhost` on Hostinger |
 | `DB_PORT` | `3306` | |
 | `DB_NAME` | `u123456789_supporthive` | Hostinger prefixes the name |
@@ -254,28 +250,27 @@ and re-run); **2** a branch was skipped as above. The script is idempotent: a
 second run posts nothing. Until it has run, those legacy open entries cannot
 be settled (the screen says so); everything else works.
 
-**JOIN-1 (migrations `2026_11_05_000021` to `000023`, 2026-11-05): bank-detail
-encryption key.** Do these **before** pushing the commit that adds them — the
-deploy job refuses to run while the secret is missing:
+**JOIN-1 (2026-11-05): bank-detail encryption key.** Obsolete: removed with
+the employee modules by CLEANUP-1 below. The `APP_ENCRYPTION_KEY` GitHub secret
+is no longer read and can be deleted.
 
-1. Generate the key once, on a trusted machine:
-   `php scripts/genkey.php --encryption` (base64 of 32 random bytes).
-2. Store it as the GitHub Actions secret **`APP_ENCRYPTION_KEY`** (Settings →
-   Secrets and variables → Actions). The deploy writes it into the host's
-   `.env` on every run.
-3. **Back the key up** somewhere other than the database backups — a password
-   manager or the owner's offline secrets store. Without it every stored
-   bank number is unrecoverable; with it and a database dump, they are readable,
-   so never keep the two together. Never reuse `APP_KEY`, and never rotate this
-   key casually: there is no re-encryption tool yet, so a new key makes existing
-   values show as "Unavailable".
-4. Confirm the host's PHP has the **sodium** extension (`php -m | grep sodium`
-   over SSH; most PHP 8 builds include it, but check). If it is missing, enable
-   it in hPanel → *Advanced* → **PHP Configuration** → *PHP extensions*.
-5. Deploy, run the migrations (automatic with `RUN_MIGRATIONS=true`, otherwise
-   `php database/migrate.php` over SSH), then run
-   `php scripts/preflight.php` over SSH — it must pass both
-   *sodium loaded* and *APP_ENCRYPTION_KEY is base64 of exactly 32 bytes*.
+**CLEANUP-1 (migration `2026_12_04_000029`, 2026-12-04): employee, joiner,
+salary-notice and employee-document modules removed, with their data.**
+
+1. Take a database backup and a list of the files under
+   `storage/documents/employee-documents` and
+   `storage/documents/payroll-screenshots` first.
+2. Push the code **before** the migration runs: the old code reads the tables
+   this migration drops, the new code reads none of them. With
+   `RUN_MIGRATIONS=true` the deploy already runs it after the upload;
+   otherwise run `php database/migrate.php` over SSH after the deploy.
+3. The migration stops with an error naming
+   `cleanup_1_stopped_an_employee_login_owns_financial_records`, before
+   changing anything, if an employee login created a transaction, attachment,
+   recurring rule, register entry or AI usage row. Reassign those rows, then
+   re-run it.
+4. Delete the two folders above over SSH. Leave
+   `storage/documents/attachments` alone: those are transaction attachments.
 
 ## 7. Post-deploy verification
 

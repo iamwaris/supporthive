@@ -14,10 +14,9 @@ use ReflectionProperty;
  *
  * AccessTest proves each ability answers correctly; this proves the routes
  * actually ask. It loads routes/web.php into a real Router and asserts two
- * things: no route is accidentally ungated, and the exact set of routes an
- * employee (and a partner) can reach. Adding a route that either role can
- * reach changes a snapshot below — on purpose, in the same commit, never by
- * accident.
+ * things: no route is accidentally ungated, and the exact set of routes a
+ * partner can reach. Adding a route a partner can reach changes the snapshot
+ * below — on purpose, in the same commit, never by accident.
  */
 final class RouteAccessTest extends TestCase
 {
@@ -26,22 +25,6 @@ final class RouteAccessTest extends TestCase
         '/',
         '/login',
         '/dev-login',
-        '/join/submitted',
-        '/join/{token}',
-        '/salary-notice/{token}',
-        '/salary-notice/{token}/screenshot',
-        '/salary-notice/{token}/confirm',
-        '/salary-notice/{token}/query',
-    ];
-
-    private const EMPLOYEE_REACHABLE = [
-        'GET /account/password',
-        'POST /account/password',
-        'POST /logout',
-        'GET /portal',
-        'GET /portal/documents',
-        'GET /employee-documents/{id}/view',
-        'GET /employee-documents/{id}/download',
     ];
 
     private const PARTNER_REACHABLE = [
@@ -130,136 +113,22 @@ final class RouteAccessTest extends TestCase
         }
     }
 
-    public function testEmployeeReachesExactlyThePortalAndItsOwnAccountRoutes(): void
-    {
-        self::assertSame($this->sorted(self::EMPLOYEE_REACHABLE), $this->reachableBy(Access::EMPLOYEE));
-    }
-
-    public function testPartnerReachIsUnchangedByTheEmployeeRoutes(): void
+    public function testPartnerReachesExactlyTheseRoutes(): void
     {
         self::assertSame($this->sorted(self::PARTNER_REACHABLE), $this->reachableBy(Access::PARTNER));
     }
 
-    public function testEmployeeRoutesAreAdminGatedApartFromReadingDocuments(): void
-    {
-        foreach ($this->routes() as $key => $middleware) {
-            if (!preg_match('#^(GET|POST) /employees#', $key)) {
-                continue;
-            }
-            self::assertSame(['can:administer'], $middleware, "{$key} must be admin only");
-        }
-    }
-
-    public function testSalaryChangeIsAdminOnlyAndUnreachableForEmployeesAndPartners(): void
-    {
-        $routes = $this->routes();
-
-        self::assertSame(['can:administer'], $routes['POST /employees/{id}/salary'] ?? null);
-        self::assertNotContains('POST /employees/{id}/salary', $this->reachableBy(Access::EMPLOYEE));
-        self::assertNotContains('POST /employees/{id}/salary', $this->reachableBy(Access::PARTNER));
-        self::assertContains('POST /employees/{id}/salary', $this->reachableBy(Access::ADMIN));
-    }
-
-    public function testBankDetailsAreAdminOnlyLikeSalary(): void
-    {
-        $routes = $this->routes();
-
-        self::assertSame(['can:administer'], $routes['POST /employees/{id}/bank-details'] ?? null);
-        self::assertNotContains('POST /employees/{id}/bank-details', $this->reachableBy(Access::EMPLOYEE));
-        self::assertNotContains('POST /employees/{id}/bank-details', $this->reachableBy(Access::PARTNER));
-    }
-
-    public function testJoinerReviewAndLinkManagementAreAdminOnly(): void
-    {
-        $expected = [
-            'GET /joiners',
-            'GET /joiners/{id}',
-            'POST /joiners/{id}/approve',
-            'POST /joiners/{id}/delete',
-            'POST /joiners/link/disable',
-            'POST /joiners/link/enable',
-            'POST /joiners/link/regenerate',
-        ];
-        $found = [];
-        foreach ($this->routes() as $key => $middleware) {
-            if (preg_match('#^(GET|POST) /joiners#', $key) === 1) {
-                $found[] = $key;
-                self::assertSame(['can:administer'], $middleware, "{$key} must be admin only");
-            }
-        }
-
-        self::assertSame($this->sorted($expected), $this->sorted($found));
-        // Deleting a joiner is POST only: no GET can reach it.
-        self::assertArrayNotHasKey('GET /joiners/{id}/delete', $this->routes());
-        foreach ($expected as $key) {
-            self::assertContains($key, $this->reachableBy(Access::ADMIN));
-            self::assertNotContains($key, $this->reachableBy(Access::EMPLOYEE));
-            self::assertNotContains($key, $this->reachableBy(Access::PARTNER));
-        }
-    }
-
     /**
-     * The joiner form is reachable by anyone holding the link, signed in or
-     * not: no auth, guest or role gate. Its protection is the token, CSRF on
-     * the POST (Router::dispatch()) and JoinController's rate limits.
+     * The employee, joiner, salary notice and employee document modules were
+     * removed (CLEANUP-1, 2026-12-04). None of their routes may come back by
+     * accident, public or gated.
      */
-    public function testPublicJoinFormRoutesAreUngatedAndExactlyThese(): void
+    public function testRemovedModulesHaveNoRoutes(): void
     {
-        $public = [];
-        foreach ($this->routes() as $key => $middleware) {
-            if (preg_match('#^(GET|POST) /join(/|$)#', $key) === 1) {
-                $public[] = $key;
-                self::assertSame([], $middleware, "{$key} must be reachable without signing in");
-            }
+        $prefix = '#^(GET|POST) /(employees|employee-documents|joiners|join|salary-notices|salary-notice|portal)(/|$)#';
+        foreach (array_keys($this->routes()) as $key) {
+            self::assertDoesNotMatchRegularExpression($prefix, $key);
         }
-
-        self::assertSame(
-            $this->sorted(['GET /join/submitted', 'GET /join/{token}', 'POST /join/{token}']),
-            $this->sorted($public)
-        );
-    }
-
-    /**
-     * An employee's salary notice opens from the link in their email, signed
-     * in or not: the token is its protection, with CSRF on both answers and
-     * SalaryNoticeController's rate limits.
-     */
-    public function testPublicSalaryNoticeRoutesAreUngatedAndExactlyThese(): void
-    {
-        $public = [];
-        foreach ($this->routes() as $key => $middleware) {
-            if (preg_match('#^(GET|POST) /salary-notice/#', $key) === 1) {
-                $public[] = $key;
-                self::assertSame([], $middleware, "{$key} must be reachable without signing in");
-            }
-        }
-
-        self::assertSame(
-            $this->sorted([
-                'GET /salary-notice/{token}',
-                'GET /salary-notice/{token}/screenshot',
-                'POST /salary-notice/{token}/confirm',
-                'POST /salary-notice/{token}/query',
-            ]),
-            $this->sorted($public)
-        );
-    }
-
-    public function testSalaryNoticeAdministrationIsAdminOnly(): void
-    {
-        $found = 0;
-        foreach ($this->routes() as $key => $middleware) {
-            if (preg_match('#^(GET|POST) /salary-notices(/|$)#', $key) !== 1) {
-                continue;
-            }
-            $found++;
-            self::assertSame(['can:administer'], $middleware, $key);
-            self::assertContains($key, $this->reachableBy(Access::ADMIN));
-            self::assertNotContains($key, $this->reachableBy(Access::EMPLOYEE));
-            self::assertNotContains($key, $this->reachableBy(Access::PARTNER));
-        }
-
-        self::assertSame(17, $found);
     }
 
     public function testRegisterIsReadableWithViewAndChangeableOnlyWithWrite(): void
@@ -280,7 +149,6 @@ final class RouteAccessTest extends TestCase
                 ] as $key
             ) {
                 self::assertSame(['can:write'], $routes[$key] ?? null, $key . ' must need the write ability');
-                self::assertNotContains($key, $this->reachableBy(Access::EMPLOYEE));
             }
         }
     }

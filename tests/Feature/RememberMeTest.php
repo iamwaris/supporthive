@@ -6,7 +6,6 @@ namespace Tests\Feature;
 
 use App\Controllers\AuthController;
 use App\Controllers\BranchController;
-use App\Controllers\EmployeeController;
 use App\Controllers\UserController;
 use App\Core\Auth;
 use App\Core\Database;
@@ -546,37 +545,6 @@ final class RememberMeTest extends TestCase
             ['id' => $this->userId]
         ));
         self::assertSame(0, $this->tokenCount($this->userId), 'deactivation');
-    }
-
-    public function testEmployeeDeactivationAndPasswordResetRevokeAllTokens(): void
-    {
-        $admin = $this->createUser('rmb-admin@test.local', 'admin');
-        $session = ['_auth_user_id' => $admin, '_active_branch_id' => $this->branchId];
-        $employee = $this->createUser('rmb-employee@test.local', 'employee');
-        Database::instance()->insert('employee_profiles', [
-            'user_id' => $employee,
-            'branch_id' => $this->branchId,
-            'designation' => 'Tester',
-        ]);
-
-        RememberMe::issue($employee, 'Phone');
-        $reset = ControllerActionRunner::run(EmployeeController::class, 'resetPassword', $session, [], [], 'POST', [
-            'id' => (string) $employee,
-        ]);
-        self::assertSame(302, $reset['status']);
-        self::assertSame(0, $this->tokenCount($employee), 'employee password reset');
-
-        RememberMe::issue($employee, 'Phone');
-        ControllerActionRunner::run(
-            EmployeeController::class,
-            'toggleStatus',
-            $session,
-            ['to' => 'suspended'],
-            [],
-            'POST',
-            ['id' => (string) $employee]
-        );
-        self::assertSame(0, $this->tokenCount($employee), 'employee deactivation');
     }
 
     public function testDeletingABranchLeavesNoTokensForItsUsers(): void

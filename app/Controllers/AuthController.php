@@ -13,7 +13,6 @@ use App\Core\RateLimiter;
 use App\Core\RememberMe;
 use App\Core\Session;
 use App\Core\Validator;
-use App\Services\Access;
 
 final class AuthController extends Controller
 {
@@ -65,7 +64,7 @@ final class AuthController extends Controller
         }
 
         Session::forget('_old');
-        Http::redirect(Access::landingPath((string) (Auth::user()['role'] ?? '')));
+        Http::redirect('/dashboard');
     }
 
     public function logout(): void

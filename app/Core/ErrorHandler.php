@@ -52,7 +52,7 @@ final class ErrorHandler
             'file'      => $e->getFile(),
             'line'      => $e->getLine(),
             'path'      => isset($_SERVER['REQUEST_URI'])
-                ? Http::redactForLog((string) $_SERVER['REQUEST_URI'])
+                ? (string) $_SERVER['REQUEST_URI']
                 : 'cli',
             'trace'     => self::traceWithoutArguments($e),
         ]);
@@ -90,8 +90,8 @@ final class ErrorHandler
      * The stack as file:line and function only — never argument values.
      *
      * getTraceAsString() prints arguments unless zend.exception_ignore_args
-     * is on, and an argument can be a password, a remember-me cookie or a
-     * bank detail on its way into SecretBox::encrypt(). bootstrap.php turns
+     * is on, and an argument can be a password, a remember-me cookie or an
+     * API key on its way into Crypto::encrypt(). bootstrap.php turns
      * that setting on, but the log must not depend on it: this reads only
      * the frame keys that cannot hold a value.
      *

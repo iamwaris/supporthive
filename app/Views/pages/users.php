@@ -4,34 +4,18 @@
  * User management — admin only, scoped to this branch.
  *
  * @var list<array<string,mixed>>  $users
- * @var list<string>               $roles           roles an existing login may be switched between
- * @var list<string>               $creatableRoles  roles "Add user" may create
+ * @var list<string>               $roles           roles a login may be created as or switched between
  * @var array<string,list<string>> $errors
  * @var array<string,mixed>|null   $authUser
  */
 
 declare(strict_types=1);
 
-use App\Services\EmployeeOnboarding;
-use App\Services\Settings;
-
 $errors = $errors ?? [];
 $myId = (int) ($authUser['id'] ?? 0);
 $roleLabel = static fn (string $role): string => ucfirst(str_replace('_', ' ', $role));
-$newRole = in_array(old('role'), $creatableRoles, true) ? old('role') : $creatableRoles[0];
+$newRole = in_array(old('role'), $roles, true) ? old('role') : $roles[0];
 
-// Designation and starting salary arrive prefilled with the owner's defaults, editable.
-$employeeDefaults = [
-    'designation' => EmployeeOnboarding::DEFAULT_DESIGNATION,
-    'salary' => EmployeeOnboarding::DEFAULT_STARTING_SALARY,
-];
-$employeeFields = [
-    ['name' => 'employee_code', 'label' => 'Employee ID', 'type' => 'text', 'required' => false, 'max' => 30, 'autocomplete' => 'off', 'inputmode' => null, 'help' => 'Letters, digits and - only. Unique in this branch.'],
-    ['name' => 'designation', 'label' => 'Designation', 'type' => 'text', 'required' => true, 'max' => 120, 'autocomplete' => 'organization-title', 'inputmode' => null, 'help' => null],
-    ['name' => 'phone', 'label' => 'Phone', 'type' => 'tel', 'required' => false, 'max' => 30, 'autocomplete' => 'tel', 'inputmode' => 'tel', 'help' => 'Digits, spaces, + - ( ) only.'],
-    ['name' => 'joining_date', 'label' => 'Joining date', 'type' => 'date', 'required' => false, 'max' => null, 'autocomplete' => 'off', 'inputmode' => null, 'help' => null],
-    ['name' => 'salary', 'label' => 'Starting salary (' . Settings::string('currency_symbol', 'Rs') . ')', 'type' => 'text', 'required' => false, 'max' => 13, 'autocomplete' => 'off', 'inputmode' => 'decimal', 'help' => 'Digits only, up to 2 decimal places. Takes effect from the joining date, or today. Never shown to the employee.'],
-];
 ?>
 
 <div class="grid gap-5 xl:grid-cols-[1fr_340px]">
@@ -155,8 +139,7 @@ $employeeFields = [
             A one-time temporary password is generated and shown once after creation.
         </p>
 
-        <form method="post" action="<?= e(url('/users')) ?>" class="mt-4 flex flex-col gap-3"
-              x-data="{ role: <?= e(json_encode($newRole, JSON_THROW_ON_ERROR)) ?> }">
+        <form method="post" action="<?= e(url('/users')) ?>" class="mt-4 flex flex-col gap-3">
             <?= csrf_field() ?>
             <div>
                 <label for="new-u-name" class="label">Name</label>
@@ -178,10 +161,10 @@ $employeeFields = [
             </div>
             <div>
                 <label for="new-u-role" class="label">Role</label>
-                <select id="new-u-role" name="role" required x-model="role"
+                <select id="new-u-role" name="role" required
                         <?= isset($errors['role'][0]) ? 'aria-invalid="true" aria-describedby="new-u-role-error"' : '' ?>
                         class="<?= isset($errors['role']) ? 'input-error' : 'input' ?>">
-                    <?php foreach ($creatableRoles as $role) : ?>
+                    <?php foreach ($roles as $role) : ?>
                         <option value="<?= e($role) ?>" <?= $newRole === $role ? 'selected' : '' ?>>
                             <?= e($roleLabel($role)) ?>
                         </option>
@@ -190,45 +173,7 @@ $employeeFields = [
                 <?php if (isset($errors['role'][0])) : ?>
                     <p id="new-u-role-error" class="error"><?= e($errors['role'][0]) ?></p>
                 <?php endif; ?>
-                <p class="help">
-                    <a href="<?= e(url('/employees')) ?>" class="font-medium text-brand-700 hover:underline">Manage employees &rarr;</a>
-                </p>
             </div>
-
-            <?php /* Visible without JavaScript; the server ignores these fields unless the role is employee. */ ?>
-            <fieldset x-show="role === 'employee'" class="flex flex-col gap-3 pt-1" aria-describedby="new-u-employee-hint">
-                <legend class="font-display text-[13px] font-semibold text-ink">Employee details</legend>
-                <p id="new-u-employee-hint" class="help mt-1">Only needed for employees.</p>
-                <?php foreach ($employeeFields as $field) : ?>
-                    <?php
-                    $name = $field['name'];
-                    $inputId = 'new-u-' . str_replace('_', '-', $name);
-                    $hasError = isset($errors[$name][0]);
-                    $describedBy = trim(($field['help'] !== null ? $inputId . '-help ' : '') . ($hasError ? $inputId . '-error' : ''));
-                    ?>
-                    <div>
-                        <label for="<?= e($inputId) ?>" class="label">
-                            <?= e($field['label']) ?>
-                            <span class="font-normal text-slate-400"><?= $field['required'] ? '(required for employees)' : '(optional)' ?></span>
-                        </label>
-                        <input id="<?= e($inputId) ?>" name="<?= e($name) ?>" type="<?= e($field['type']) ?>"
-                               value="<?= e(old($name, $employeeDefaults[$name] ?? '')) ?>"
-                               <?= $field['max'] !== null ? 'maxlength="' . e((string) $field['max']) . '"' : '' ?>
-                               <?= $field['required'] ? 'x-bind:required="role === \'employee\'"' : '' ?>
-                               autocomplete="<?= e($field['autocomplete']) ?>"
-                               <?= $field['inputmode'] !== null ? 'inputmode="' . e($field['inputmode']) . '"' : '' ?>
-                               <?= $describedBy !== '' ? 'aria-describedby="' . e($describedBy) . '"' : '' ?>
-                               <?= $hasError ? 'aria-invalid="true"' : '' ?>
-                               class="<?= $hasError ? 'input-error' : 'input' ?>">
-                        <?php if ($field['help'] !== null) : ?>
-                            <p id="<?= e($inputId . '-help') ?>" class="help"><?= e($field['help']) ?></p>
-                        <?php endif; ?>
-                        <?php if ($hasError) : ?>
-                            <p id="<?= e($inputId . '-error') ?>" class="error"><?= e($errors[$name][0]) ?></p>
-                        <?php endif; ?>
-                    </div>
-                <?php endforeach; ?>
-            </fieldset>
 
             <button type="submit" class="btn-dark">Add user</button>
         </form>

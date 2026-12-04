@@ -26,8 +26,8 @@ use App\Services\Access;
 use App\Services\AiAvailability;
 
 // The assistant answers questions about the books, and /ai/chat is can:view.
-// A role that cannot read financials (an employee) gets no launcher at all
-// rather than a widget whose every question would 403.
+// A role that cannot read financials gets no launcher at all rather than a
+// widget whose every question would 403.
 if (
     !Access::canViewFinancials((string) ($authUser['role'] ?? ''))
     || !AiAvailability::enabledForCurrentBranch()

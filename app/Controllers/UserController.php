@@ -13,8 +13,6 @@ use App\Core\Session;
 use App\Models\User;
 use App\Services\Access;
 use App\Services\Audit;
-use App\Services\EmployeeOnboarding;
-use PDOException;
 
 /**
  * In-app user management, admin only (`can:administer`), scoped to the
@@ -24,16 +22,8 @@ use PDOException;
  * super_admin is deliberately unreachable from here: it has no branch_id, so
  * it never appears in User::allOrdered(), and Router::requireAbility()
  * already sends a branch-less session to /admin/branches before a request
- * gets this far. "Add user" creates admin, partner or employee logins
- * (App\Services\Access::CREATABLE); an employee goes through
- * App\Services\EmployeeOnboarding, the same path the Employees screen uses,
- * so its profile row is written with it. Editing a role is limited to
- * Access::ASSIGNABLE, which never includes employee.
- *
- * Once created, employees are managed from App\Controllers\EmployeeController
- * (their login and profile change together), so an employee id is a 404 on
- * every action here that takes one — this screen must not rename, suspend or
- * reset one behind the Employees screen's back.
+ * gets this far. Creating and editing a role are both limited to
+ * Access::ASSIGNABLE.
  */
 final class UserController extends Controller
 {
@@ -44,28 +34,18 @@ final class UserController extends Controller
             'nav' => 'users',
             'pageTitle' => 'Users',
             'pageMeta' => 'Logins for this branch. A new user must change their password on first sign-in.',
-            'users' => (new User())->nonEmployeesOrdered(),
+            'users' => (new User())->allOrdered(),
             'roles' => Access::ASSIGNABLE,
-            'creatableRoles' => Access::CREATABLE,
         ]);
     }
 
     public function store(): void
     {
-        $rules = [
+        $clean = $this->validate([
             'name' => 'required|max:120',
             'email' => 'required|email|max:190',
-            'role' => 'required|in:' . implode(',', Access::CREATABLE),
-        ];
-        // The raw role only selects which rules apply; the employee fields
-        // (profile and starting salary) are ignored entirely (never
-        // validated, never stored) for admin/partner.
-        $wantsEmployee = ($_POST['role'] ?? null) === Access::EMPLOYEE;
-        if ($wantsEmployee) {
-            $rules += EmployeeOnboarding::PROFILE_RULES + EmployeeOnboarding::STARTING_SALARY_RULES;
-        }
-
-        $clean = $this->validate($rules, '/users');
+            'role' => 'required|in:' . implode(',', Access::ASSIGNABLE),
+        ], '/users');
 
         $name = trim((string) $clean['name']);
         $email = strtolower(trim((string) $clean['email']));
@@ -76,32 +56,6 @@ final class UserController extends Controller
             Session::flash('errors', ['email' => ['That email is already in use by another account.']]);
             Session::flash('error', 'Please correct the highlighted fields.');
             Http::redirect('/users');
-        }
-
-        if ($wantsEmployee) {
-            $fields = EmployeeOnboarding::normalise($clean);
-            // Email was checked above for every role; this adds the Employee ID.
-            $conflicts = EmployeeOnboarding::conflicts($fields);
-            if ($conflicts !== []) {
-                Session::set('_old', $_POST);
-                Session::flash('errors', array_map(static fn (string $message): array => [$message], $conflicts));
-                Session::flash('error', 'Please correct the highlighted fields.');
-                Http::redirect('/users');
-            }
-            try {
-                $created = EmployeeOnboarding::create($fields, EmployeeOnboarding::startingSalary($clean));
-            } catch (PDOException $e) {
-                $raced = EmployeeOnboarding::conflictsFromDuplicate($e, $fields);
-                Session::set('_old', $_POST);
-                Session::flash('errors', array_map(static fn (string $message): array => [$message], $raced));
-                Session::flash('error', 'Please correct the highlighted fields.');
-                Http::redirect('/users');
-            }
-            Session::flash(
-                'success',
-                EmployeeOnboarding::credentialsNotice($fields['name'], $fields['email'], $created['temporaryPassword'])
-            );
-            Http::redirect('/employees/' . $created['id']);
         }
 
         // A generated one-time password, shown once — the same forced-change
@@ -140,7 +94,7 @@ final class UserController extends Controller
     {
         $id = (int) ($params['id'] ?? 0);
         $users = new User();
-        $target = $this->findNonEmployee($users, $id);
+        $target = $this->findOrFail($users, $id);
 
         $clean = $this->validate([
             'name' => 'required|max:120',
@@ -178,7 +132,7 @@ final class UserController extends Controller
     {
         $id = (int) ($params['id'] ?? 0);
         $users = new User();
-        $target = $this->findNonEmployee($users, $id);
+        $target = $this->findOrFail($users, $id);
 
         if ($id === Auth::id()) {
             Session::flash('error', 'You cannot suspend your own account.');
@@ -215,7 +169,7 @@ final class UserController extends Controller
     {
         $id = (int) ($params['id'] ?? 0);
         $users = new User();
-        $target = $this->findNonEmployee($users, $id);
+        $target = $this->findOrFail($users, $id);
 
         if ($id === Auth::id()) {
             Session::flash('error', 'Use Account -> Change password for your own account.');
@@ -237,14 +191,14 @@ final class UserController extends Controller
     }
 
     /**
-     * Branch-scoped find(), with employees treated as not found.
+     * Branch-scoped find(): another branch's user id is a 404.
      *
      * @return array<string,mixed>
      */
-    private function findNonEmployee(User $users, int $id): array
+    private function findOrFail(User $users, int $id): array
     {
         $target = $users->find($id);
-        if ($target === null || (string) $target['role'] === Access::EMPLOYEE) {
+        if ($target === null) {
             Http::abort(404);
         }
 

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Unit;
 
-use App\Controllers\PayrollController;
 use App\Core\Validator;
 use LogicException;
 use PHPUnit\Framework\TestCase;
@@ -59,8 +58,8 @@ final class ValidatorTest extends TestCase
         self::assertNull($v->validated()['joining_date']);
     }
 
-    /** The employee phone rule: a regex with no `|`, so the rule string still splits correctly. */
-    public function testEmployeePhoneRule(): void
+    /** A phone rule: a regex with no `|`, so the rule string still splits correctly. */
+    public function testPhoneRule(): void
     {
         $rule = ['phone' => 'nullable|max:30|regex:/^[0-9+()\s-]{7,30}$/'];
 
@@ -72,8 +71,8 @@ final class ValidatorTest extends TestCase
         }
     }
 
-    /** The salary amount rule: money (digits, at most 2 decimals) plus the 0..9,999,999,999.99 range. */
-    public function testMoneyRuleWithTheSalaryRange(): void
+    /** An amount rule: money (digits, at most 2 decimals) plus the 0..9,999,999,999.99 range. */
+    public function testMoneyRuleWithARange(): void
     {
         $rule = ['amount' => 'required|money|between:0,9999999999.99'];
 
@@ -118,12 +117,13 @@ final class ValidatorTest extends TestCase
     }
 
     /**
-     * Regression (PAY-1 hotfix): the month rule had a `|` inside its regex,
-     * the rule string split it in half, and every import was a 500.
+     * Regression (PAY-1 hotfix): a month rule had a `|` inside its regex, the
+     * rule string split it in half, and every request was a 500. Written with
+     * lookaheads instead, it stays a plain rule string.
      */
-    public function testPayrollMonthRuleAcceptsRealMonthsOnly(): void
+    public function testAMonthRegexWithoutAPipeAcceptsRealMonthsOnly(): void
     {
-        $rule = ['period_month' => PayrollController::MONTH_RULE];
+        $rule = ['period_month' => 'required|regex:/^20\d{2}-(?!00)(?!1[3-9])[01]\d$/'];
 
         foreach (['2026-01', '2026-09', '2026-10', '2026-12', '2099-06'] as $month) {
             $v = Validator::make(['period_month' => $month], $rule);

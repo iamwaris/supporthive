@@ -218,7 +218,9 @@ threshold, and runs the pre-launch checklist in [SECURITY.md](SECURITY.md).
 
 ---
 
-## Employees & documents *(added 2026-10-08, tracker section EMP)*
+## Employees & documents *(added 2026-10-08, tracker section EMP; removed 2026-12-04, CLEANUP-1)*
+
+Removed with its data by owner decision; see docs/PLAN.md §5 (2026-12-04). Kept below as history.
 
 An `employee` role with no financial access. Admins manage employees
 (`/employees`: list, search, create, edit, deactivate/reactivate, reset

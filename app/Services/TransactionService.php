@@ -32,7 +32,6 @@ final class TransactionService
     /** Which void path is asking: each kind of linked posting is voided only through its own. */
     private const VOID_LEDGER = 'ledger';
     private const VOID_REGISTER = 'register';
-    private const VOID_SALARY = 'salary';
 
     /**
      * Post a single movement.
@@ -120,51 +119,6 @@ final class TransactionService
             'transaction_date' => $date,
             'description' => $description,
             'reference_no' => $reference,
-        ], $link);
-    }
-
-    /**
-     * Post a confirmed salary notice line's payment as an ordinary expense
-     * AND link it to the line, in one database transaction (PAY-5).
-     *
-     * Like a register movement, the link is not optional: the line must be
-     * in this branch, confirmed and not already paid, or the posting is
-     * rolled back. So a salary payment can never exist without exactly one
-     * line pointing at it, and a line is never paid twice.
-     */
-    public static function postSalaryPayment(
-        int $lineId,
-        string $amount,
-        int $accountId,
-        int $categoryId,
-        string $date,
-        string $description
-    ): int {
-        $paidOn = self::normaliseDate($date);
-        $link = static function (int $transactionId) use ($lineId, $accountId, $paidOn): void {
-            $linked = Database::instance()->update(
-                'payroll_run_lines',
-                [
-                    'paid_at' => $paidOn,
-                    'paid_by' => Auth::id(),
-                    'paid_transaction_id' => $transactionId,
-                    'paid_account_id' => $accountId,
-                ],
-                "id = :line AND branch_id = :branch AND status = 'confirmed' AND paid_transaction_id IS NULL",
-                ['line' => $lineId, 'branch' => self::requireBranchId()]
-            );
-            if ($linked !== 1) {
-                throw new RuntimeException('That salary line cannot take this payment.');
-            }
-        };
-
-        return self::postMovement([
-            'type' => TransactionType::Expense,
-            'amount' => $amount,
-            'account_id' => $accountId,
-            'category_id' => $categoryId,
-            'transaction_date' => $paidOn,
-            'description' => $description,
         ], $link);
     }
 
@@ -376,8 +330,7 @@ final class TransactionService
      *
      * A receivables / payables posting is refused here: its register entry
      * would still claim the money moved. It is voided only by cancelling the
-     * entry, through voidRegisterPosting(). Likewise a salary payment, whose
-     * notice line would still say paid: only voidSalaryPayment() voids it.
+     * entry, through voidRegisterPosting().
      *
      * @return int how many rows were voided
      */
@@ -394,16 +347,6 @@ final class TransactionService
     public static function voidRegisterPosting(int $transactionId, string $reason): int
     {
         return self::voidTransaction($transactionId, $reason, self::VOID_REGISTER);
-    }
-
-    /**
-     * Void the expense of a salary payment being undone. Called only by
-     * SalaryPayment::undo(), inside its own database transaction with the
-     * line's paid columns cleared; refuses any other kind of row.
-     */
-    public static function voidSalaryPayment(int $transactionId, string $reason): int
-    {
-        return self::voidTransaction($transactionId, $reason, self::VOID_SALARY);
     }
 
     private static function voidTransaction(int $transactionId, string $reason, string $path): int
@@ -439,20 +382,6 @@ final class TransactionService
         }
         if (!$isRegisterRow && $path === self::VOID_REGISTER) {
             throw new RuntimeException('That transaction is not a receivables / payables posting.');
-        }
-
-        $isSalaryRow = (int) $db->value(
-            'SELECT COUNT(*) FROM payroll_run_lines WHERE paid_transaction_id = :id AND branch_id = :branch',
-            ['id' => $transactionId, 'branch' => (int) $transaction['branch_id']]
-        ) > 0;
-        if ($isSalaryRow && $path !== self::VOID_SALARY) {
-            throw new RuntimeException(
-                'This transaction is a salary payment. Undo it from Salary notices instead (Mark as unpaid '
-                . 'on the employee line); that voids this posting with it.'
-            );
-        }
-        if (!$isSalaryRow && $path === self::VOID_SALARY) {
-            throw new RuntimeException('That transaction is not a salary payment.');
         }
 
         $userId = Auth::id();

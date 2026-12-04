@@ -13,11 +13,7 @@ use App\Services\Access;
  */
 final class Router
 {
-    /**
-     * @var array<string, array<string, array{
-     *     handler:callable|string, middleware:list<string>, onCsrfFailure:callable|string|null
-     * }>>
-     */
+    /** @var array<string, array<string, array{handler:callable|string, middleware:list<string>}>> */
     private array $routes = ['GET' => [], 'POST' => [], 'PUT' => [], 'PATCH' => [], 'DELETE' => []];
 
     /** @param callable|string $handler "Controller@method" or a closure */
@@ -26,20 +22,9 @@ final class Router
         $this->add('GET', $path, $handler, $middleware);
     }
 
-    /**
-     * $onCsrfFailure ("Controller@method" or a closure, called with the route
-     * params) answers a rejected CSRF token on this route instead of the plain
-     * 419 — for a public form whose visitor's session can vanish under them.
-     * It replaces the handler for that request; the token is still enforced.
-     * It runs before the route's middleware, so it belongs on public routes only.
-     */
-    public function post(
-        string $path,
-        callable|string $handler,
-        array $middleware = [],
-        callable|string|null $onCsrfFailure = null
-    ): void {
-        $this->add('POST', $path, $handler, $middleware, $onCsrfFailure);
+    public function post(string $path, callable|string $handler, array $middleware = []): void
+    {
+        $this->add('POST', $path, $handler, $middleware);
     }
 
     public function put(string $path, callable|string $handler, array $middleware = []): void
@@ -53,17 +38,11 @@ final class Router
     }
 
     /** @param list<string> $middleware */
-    private function add(
-        string $method,
-        string $path,
-        callable|string $handler,
-        array $middleware,
-        callable|string|null $onCsrfFailure = null
-    ): void {
+    private function add(string $method, string $path, callable|string $handler, array $middleware): void
+    {
         $this->routes[$method]['/' . trim($path, '/')] = [
             'handler' => $handler,
             'middleware' => $middleware,
-            'onCsrfFailure' => $onCsrfFailure,
         ];
     }
 
@@ -80,16 +59,10 @@ final class Router
         RememberMe::restoreSession();
 
         // CSRF is enforced for every unsafe method before any handler or
-        // middleware runs, and before a 404 for an unknown path. Matching
-        // first only looks the route up so its own failure answer can run.
-        $route = $this->match($method, $path);
-        $onCsrfFailure = $route['onCsrfFailure'] ?? null;
-        Csrf::check(
-            $onCsrfFailure === null || $route === null
-                ? null
-                : fn () => $this->invoke($onCsrfFailure, $route['params'])
-        );
+        // middleware runs, and before a 404 for an unknown path.
+        Csrf::check();
 
+        $route = $this->match($method, $path);
         if ($route === null) {
             Http::abort(404);
         }
@@ -101,12 +74,7 @@ final class Router
         $this->invoke($route['handler'], $route['params']);
     }
 
-    /**
-     * @return array{
-     *     handler:callable|string, middleware:list<string>, onCsrfFailure:callable|string|null,
-     *     params:array<string,string>
-     * }|null
-     */
+    /** @return array{handler:callable|string, middleware:list<string>, params:array<string,string>}|null */
     private function match(string $method, string $path): ?array
     {
         $table = $this->routes[$method] ?? [];
@@ -137,7 +105,7 @@ final class Router
         match ($name) {
             'auth'  => Auth::requireLogin(),
             'guest' => Auth::check()
-                ? Http::redirect(Access::landingPath((string) (Auth::user()['role'] ?? '')))
+                ? Http::redirect('/dashboard')
                 : null,
             'role'  => Auth::requireRole(...explode(',', (string) $arg)),
             // Ability gates delegate to App\Services\Access, which is unit
@@ -170,7 +138,7 @@ final class Router
                 'user_id' => Auth::id(),
                 'role'    => $role,
                 'ability' => $ability,
-                'path'    => Http::redactForLog(Http::path()),
+                'path'    => Http::path(),
             ]);
             Http::abort(403);
         }

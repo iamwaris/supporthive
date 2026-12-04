@@ -9,62 +9,26 @@
  *   guest             signed out only
  *   can:<ability>     checked against App\Services\Access::allows() (unit tested)
  *                     write | master | administer | distribute | view
- *                     | portal | employee-documents
  *   role:<a,b>        exact role list (super admin's branch screens only)
  *
  * tests/Unit/RouteAccessTest.php loads this file and asserts every route but
- * /, /login, /dev-login, the public /join form and the public
- * /salary-notice pages carries a gate, and snapshots exactly which routes
- * an employee (and a partner) can reach. A new route changes that snapshot on
- * purpose, never by accident.
+ * /, /login and /dev-login carries a gate, and snapshots exactly which routes
+ * a partner can reach. A new route changes that snapshot on purpose, never by
+ * accident.
  */
 
 declare(strict_types=1);
 
 use App\Controllers\DevAuthController;
 use App\Controllers\ReceivablePayableController;
-use App\Core\Auth;
 use App\Core\Http;
 use App\Core\Router;
 use App\Domain\ReceivablePayableKind;
-use App\Services\Access;
 
 /** @var Router $router */
 
 // --- Public ---------------------------------------------------------------
-$router->get('/', static fn (): never => Http::redirect(Access::landingPath((string) (Auth::user()['role'] ?? ''))));
-
-// The public new-joiner form (JOIN-1). Deliberately ungated: whoever holds a
-// branch's link may use it, signed in or not, and the token alone picks the
-// branch. JoinController rate-limits per IP and per token, and the form's
-// POST is CSRF-checked in Router::dispatch() like every other. A submission
-// only ever creates a pending joiner for an admin to review. /join/submitted
-// is literal, so it resolves before /join/{token}.
-$router->get('/join/submitted', 'JoinController@submitted');
-$router->get('/join/{token}', 'JoinController@show');
-// A rejected CSRF token here is almost always a lost session (a restored
-// tab, a cached page), not an attack: send the visitor back to a fresh form
-// with their safe fields kept instead of a dead-end 419. Nothing is stored.
-$router->post('/join/{token}', 'JoinController@submit', [], 'JoinController@recoverLostSession');
-
-// An employee's own salary notice (PAY-1). Deliberately ungated like /join:
-// the token in the URL selects exactly one notice line, and
-// SalaryNoticeController rate-limits per IP and per token. Both answers
-// are POST + CSRF and final for that send.
-$router->get('/salary-notice/{token}', 'SalaryNoticeController@show');
-$router->get('/salary-notice/{token}/screenshot', 'SalaryNoticeController@screenshot');
-$router->post(
-    '/salary-notice/{token}/confirm',
-    'SalaryNoticeController@confirm',
-    [],
-    'SalaryNoticeController@recoverLostSession'
-);
-$router->post(
-    '/salary-notice/{token}/query',
-    'SalaryNoticeController@query',
-    [],
-    'SalaryNoticeController@recoverLostSession'
-);
+$router->get('/', static fn (): never => Http::redirect('/dashboard'));
 
 // --- Authentication -------------------------------------------------------
 $router->get('/login', 'AuthController@showLogin', ['guest']);
@@ -109,80 +73,6 @@ $router->post('/users/{id}/toggle', 'UserController@toggleStatus', ['can:adminis
 $router->post('/users/{id}/reset-password', 'UserController@resetPassword', ['can:administer']);
 
 $router->get('/audit-log', 'AuditLogController@index', ['can:administer']);
-
-// --- Employees & employee documents (EMP) -----------------------------------
-// Managing employees and publishing documents is admin work. /employees/new is
-// a literal path, so Router::match()'s exact lookup resolves it before the
-// /employees/{id} pattern is ever tried; it is still registered first so the
-// table reads in the order a person would expect.
-$router->get('/employees', 'EmployeeController@index', ['can:administer']);
-$router->get('/employees/new', 'EmployeeController@create', ['can:administer']);
-$router->post('/employees', 'EmployeeController@store', ['can:administer']);
-$router->get('/employees/{id}', 'EmployeeController@show', ['can:administer']);
-$router->get('/employees/{id}/edit', 'EmployeeController@edit', ['can:administer']);
-$router->post('/employees/{id}', 'EmployeeController@update', ['can:administer']);
-$router->post('/employees/{id}/toggle', 'EmployeeController@toggleStatus', ['can:administer']);
-$router->post('/employees/{id}/reset-password', 'EmployeeController@resetPassword', ['can:administer']);
-// Salary is admin-only data; a change is always a new effective-dated row.
-$router->post('/employees/{id}/salary', 'EmployeeController@changeSalary', ['can:administer']);
-// Bank details: admin-only like salary, encrypted at rest (App\Services\BankDetails).
-$router->post('/employees/{id}/bank-details', 'EmployeeController@updateBankDetails', ['can:administer']);
-
-// New joiners (JOIN-1): the branch's shared joining link and the submissions
-// waiting for review. Admin work, like everything else about employees. The
-// /joiners/link/* paths are literal, so they resolve before /joiners/{id}.
-$router->get('/joiners', 'JoinerController@index', ['can:administer']);
-$router->post('/joiners/link/regenerate', 'JoinerController@regenerateLink', ['can:administer']);
-$router->post('/joiners/link/disable', 'JoinerController@disableLink', ['can:administer']);
-$router->post('/joiners/link/enable', 'JoinerController@enableLink', ['can:administer']);
-$router->get('/joiners/{id}', 'JoinerController@show', ['can:administer']);
-$router->post('/joiners/{id}/approve', 'JoinerController@approve', ['can:administer']);
-// Hard delete of a pending submission; POST only, so no GET can ever remove one.
-$router->post('/joiners/{id}/delete', 'JoinerController@destroy', ['can:administer']);
-
-// Salary notices (PAY-1): the monthly payroll sign-off. Admin work; every
-// run and line id is resolved branch-scoped in PayrollController, so
-// another branch's id is a 404. /salary-notices/new is literal, so it
-// resolves before /salary-notices/{id}.
-$router->get('/salary-notices', 'PayrollController@index', ['can:administer']);
-$router->get('/salary-notices/new', 'PayrollController@create', ['can:administer']);
-$router->post('/salary-notices', 'PayrollController@import', ['can:administer']);
-$router->get('/salary-notices/{id}', 'PayrollController@show', ['can:administer']);
-$router->post('/salary-notices/{id}/note', 'PayrollController@updateNote', ['can:administer']);
-$router->post('/salary-notices/{id}/send', 'PayrollController@sendAll', ['can:administer']);
-$router->post('/salary-notices/{id}/lines/{line}', 'PayrollController@updateLine', ['can:administer']);
-$router->post('/salary-notices/{id}/lines/{line}/send', 'PayrollController@sendLine', ['can:administer']);
-$router->post('/salary-notices/{id}/lines/{line}/screenshot', 'PayrollController@uploadScreenshot', ['can:administer']);
-// Streamed from storage/documents, never a public path.
-$router->get('/salary-notices/{id}/lines/{line}/screenshot', 'PayrollController@screenshot', ['can:administer']);
-// PAY-2/PAY-4: a sheet that adds missing employees and updates figures of those
-// already in the month; when it would cancel a sent link, a summary page first
-// and the change only on Apply. PAY-2 also: read-only previews of the email and
-// the notice page — no token, no send.
-$router->post('/salary-notices/{id}/lines', 'PayrollController@uploadSheet', ['can:administer']);
-$router->post('/salary-notices/{id}/sheet-update', 'PayrollController@applySheet', ['can:administer']);
-$router->get('/salary-notices/{id}/lines/{line}/preview-email', 'PayrollController@previewEmail', ['can:administer']);
-$router->get('/salary-notices/{id}/lines/{line}/preview', 'PayrollController@previewNotice', ['can:administer']);
-// PAY-3: withdraw every notice of the month (all links die, lines back to draft) to correct and resend.
-$router->post('/salary-notices/{id}/withdraw', 'PayrollController@withdraw', ['can:administer']);
-// PAY-5: mark a confirmed line as paid (posts the salary expense) and undo it (voids that expense).
-$router->post('/salary-notices/{id}/lines/{line}/pay', 'PayrollController@markPaid', ['can:administer']);
-$router->post('/salary-notices/{id}/lines/{line}/unpay', 'PayrollController@markUnpaid', ['can:administer']);
-
-$router->get('/employee-documents', 'EmployeeDocumentController@index', ['can:administer']);
-$router->post('/employee-documents', 'EmployeeDocumentController@store', ['can:administer']);
-$router->post('/employee-documents/{id}/delete', 'EmployeeDocumentController@destroy', ['can:administer']);
-
-// Opening a document: employees read them, admins check what they published.
-// Streamed from storage/documents by the controller, never a public path
-// (decision D-4, extended to employee documents).
-$router->get('/employee-documents/{id}/view', 'EmployeeDocumentController@preview', ['can:employee-documents']);
-$router->get('/employee-documents/{id}/download', 'EmployeeDocumentController@download', ['can:employee-documents']);
-
-// The employee's own self-service area. Employees only — every other role
-// has the dashboard.
-$router->get('/portal', 'PortalController@index', ['can:portal']);
-$router->get('/portal/documents', 'PortalController@documents', ['can:portal']);
 
 // --- Master data (M2) -----------------------------------------------------
 // Reading is open to anyone who may see financials; every write needs the

@@ -10,8 +10,6 @@ use App\Core\Database;
 use App\Core\Http;
 use App\Core\Logger;
 use App\Core\Session;
-use App\Models\EmployeeDocument;
-use App\Models\PayrollRun;
 use App\Services\Audit;
 
 /**
@@ -275,32 +273,8 @@ final class BranchController extends Controller
         }
 
         Database::instance()->transaction(static function (Database $db) use ($branchId): void {
-            // Employee documents (uploaded_by) and salary rows (created_by)
-            // reference users without cascading, so both go before users;
-            // document files are removed only once the delete is durable.
-            // Employee profiles cascade with their users rows.
-            $db->delete('employee_salaries', 'branch_id = :id', ['id' => $branchId]);
-            // Register entries reference users (created_by) without cascading too.
+            // Register entries reference users (created_by) without cascading.
             $db->delete('receivables_payables', 'branch_id = :id', ['id' => $branchId]);
-            // So do joiner submissions (reviewed_by) and the joining link
-            // (generated_by); both go with everything else in the branch.
-            $db->delete('joiner_submissions', 'branch_id = :id', ['id' => $branchId]);
-            $db->delete('employee_join_links', 'branch_id = :id', ['id' => $branchId]);
-            // Salary notices reference users (created_by, user_id) without
-            // cascading; their screenshots go once the delete is durable.
-            PayrollRun::deleteForBranch($db, $branchId);
-            $documentPaths = array_map(
-                static fn (array $row): string => EmployeeDocument::filePath($row),
-                $db->all('SELECT stored_filename FROM employee_documents WHERE branch_id = :id', ['id' => $branchId])
-            );
-            $db->delete('employee_documents', 'branch_id = :id', ['id' => $branchId]);
-            $db->afterCommit(static function () use ($documentPaths): void {
-                foreach ($documentPaths as $path) {
-                    if (is_file($path)) {
-                        unlink($path);
-                    }
-                }
-            });
 
             $db->run('UPDATE audit_log SET branch_id = NULL WHERE branch_id = :id', ['id' => $branchId]);
             $db->delete('profit_distributions', 'branch_id = :id', ['id' => $branchId]);

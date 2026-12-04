@@ -323,9 +323,9 @@ final class Auth
      * screen itself is excluded by path so this cannot loop.
      *
      * The account's status is re-read on every request, mirroring the
-     * branch check in requireActiveBranch(): deactivating an employee (or
-     * suspending any user, or deleting the row) must end a session that is
-     * already open, not just block the next sign-in.
+     * branch check in requireActiveBranch(): suspending a user (or deleting
+     * the row) must end a session that is already open, not just block the
+     * next sign-in.
      */
     public static function requireLogin(): void
     {
@@ -356,7 +356,7 @@ final class Auth
         if (!self::hasRole(...$roles)) {
             Logger::security('Authorisation denied', [
                 'user_id' => self::id(),
-                'path'    => Http::redactForLog(Http::path()),
+                'path'    => Http::path(),
                 'needed'  => $roles,
             ]);
             Http::abort(403);

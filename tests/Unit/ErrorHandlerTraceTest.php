@@ -10,8 +10,8 @@ use RuntimeException;
 
 /**
  * An uncaught exception is logged with its stack, and a stack frame's
- * arguments can be secrets — a bank detail on its way into
- * SecretBox::encrypt(), a password, a cookie. The logged trace must never
+ * arguments can be secrets — an API key on its way into
+ * Crypto::encrypt(), a password, a cookie. The logged trace must never
  * contain them, whatever zend.exception_ignore_args happens to be set to.
  */
 final class ErrorHandlerTraceTest extends TestCase

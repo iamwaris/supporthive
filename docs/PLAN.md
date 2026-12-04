@@ -51,7 +51,7 @@ enum so adding one later is data, not a schema migration.
 | Partner | Read financial data and own partner statement; can record/edit/void transactions (widened 2026-09-24); no master-data configuration, no profit distribution | **active** |
 | Accountant | Transactions, accounts, budgets, financial reports | enum only, not assignable |
 | Data Entry | Create transactions, view what they are permitted | enum only, not assignable |
-| Employee | **No financial access.** Own read-only profile and the PDFs published to their branch (`/portal`). Created/managed only from the Employees screen, never the Users screen (added 2026-10-08) | **active**, not in `Access::ASSIGNABLE` |
+| Employee | Added 2026-10-08, **removed 2026-12-04** (CLEANUP-1) with every employee login | removed from the enum |
 
 **No `role_permissions` table in V1.** The spec asks for view/create/edit/
 approve/export per module, which a role column cannot express - but with two
@@ -104,7 +104,7 @@ Full rationale in [MODULES.md](MODULES.md). Shape:
 **Supporting**
 - `budgets`, `attachments`, `audit_log`, `rate_limits`, `migrations`, `settings`
 
-**People (2026-10-08)**
+**People (2026-10-08; every table below dropped 2026-12-04 by migration 000029, CLEANUP-1)**
 - `employee_profiles` — one row per `users` row with role `employee` (PK
   `user_id`, cascade on user delete); phone, designation, joining date, and a
   copy of `branch_id`
@@ -209,6 +209,8 @@ Already migrated from the scaffold: `users`, `auth_tokens`, `rate_limits`,
 | 2026-11-05 | **Bank-detail encryption deferred; bank details stored in plain text for now** (JOIN-3, owner's decision; amends the JOIN-1 decision above). Production returned a 500 on every joiner submission with bank details because libsodium encryption failed on the host (sodium not loaded for web PHP, or an invalid deployed `APP_ENCRYPTION_KEY`). Migration `000024` adds plain `bank_name` / `bank_account_number` / `bank_iban` columns to `employee_profiles` and `joiner_submissions`; the app reads and writes only those. Unchanged: admin-only (`can:administer`), masked (`****1234`) in lists, never logged, masked values only in audit rows, account/IBAN never flashed into the session, approval moves the values to the employee and NULLs them on the submission. **Cleanup pending:** drop the unused `*_enc` columns once confirmed empty, and remove `SecretBox`, `genkey --encryption`, the sodium/key preflight checks, `APP_ENCRYPTION_KEY` (config, `.env.example`, CI, deploy, docs, GitHub secret) | Unblocks the joiner form today without touching the host's PHP setup. Plain-text storage is a known, accepted risk until encryption is revisited | Fixing sodium/the key on the host first (keeps the form broken until then); dropping the `*_enc` columns in the same change (deferred to the cleanup, so this fix stays minimal) |
 | 2026-11-05 | **Salary notices are in scope** (PAY-1, owner's decision): each month an admin imports a sheet (EmpID, Salary, Absent, WorkingDays) for one branch and month, attaches one attendance screenshot per employee and writes one note; each employee is emailed a private link to their own notice and either confirms it (typing their full name; name, time, IP and user agent recorded) or raises a query with a comment, final for that send. Salary is the final amount; absent/working days are informational and nothing is calculated. Links are per line, 256-bit, hash-only, 30 days, replaced on every send; the email carries no figures. The typed name is recorded as typed and not required to match the name on file. **No runtime dependency was added**: .xlsx is read by a small in-house `App\Core\XlsxReader` over PHP's bundled zip and XMLReader extensions | Payroll sign-off needs a record per employee per month; per-line links let each person see only their own figures without an account | PhpSpreadsheet (a large runtime Composer dependency for four columns); figures in the email body (readable by anyone the email reaches); requiring the typed name to match exactly (blocks people whose record spells their name differently); one shared link per month |
 
+| 2026-12-04 | **Employees, New joiner, Salary notices and Employee documents removed, with their data** (CLEANUP-1, owner's decision). The code is deleted and migration `000029` drops `employee_profiles`, `employee_salaries`, `employee_documents`, `employee_join_links`, `joiner_submissions`, `payroll_runs` and `payroll_run_lines`, deletes every `employee` login and removes the role from `users.role`. A full production backup was taken first; uploaded files are removed from the host separately from a backup list. Employee logins, the public joining link and emailed salary-notice links stop working (404). Salary expenses already posted by "Mark as paid" stay in the ledger as ordinary expenses in Salaries, voidable like any other. This also completes the JOIN-3 cleanup: `SecretBox`, `APP_ENCRYPTION_KEY` and the sodium requirement are gone (the GitHub secret can be deleted) | Owner's call: the modules are no longer wanted, and keeping staff bank details and salaries in the app is risk with no use | Hiding the screens but keeping the tables (keeps personal data nobody uses); keeping the old CREATE migrations out of history (they stay; 000029 undoes them) |
+
 ## 6. Risks
 
 | Risk | Impact | Mitigation |
@@ -230,7 +232,7 @@ Raised 2026-09-23, shaping V1:
 - [ ] Expected transaction volume per month (drives indexing and caching)
 - [ ] Staging site before production deploys?
 
-Raised 2026-11-05 (JOIN-1):
+Raised 2026-11-05 (JOIN-1), moot since the joiner form was removed 2026-12-04 (CLEANUP-1):
 
 - [ ] **More joiner fields.** The form asks for every field the employee
   profile has today (name, email, phone, joining date) plus bank details.
